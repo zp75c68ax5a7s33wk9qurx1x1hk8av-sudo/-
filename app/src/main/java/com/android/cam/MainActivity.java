@@ -2,12 +2,6 @@ package com.android.cam;
 
 import android.Manifest;
 import android.app.Activity;
-}
-}
-package com.android.cam;
-
-import android.Manifest;
-import android.app.Activity;
 import android.content.Intent;
 import android.os.Build;
 import android.os.Bundle;
@@ -24,7 +18,6 @@ public class MainActivity extends Activity {
     private WebView web;
     private Handler handler = new Handler(Looper.getMainLooper());
     private String lastStatus = "";
-    private int currentTimer = 0;
 
     @Override
     protected void onCreate(Bundle b) {
@@ -53,7 +46,6 @@ public class MainActivity extends Activity {
         web.addJavascriptInterface(new Object() {
             @JavascriptInterface
             public void toggleRec(int limit) {
-                currentTimer = limit;
                 if (RecorderService.RUNNING) {
                     stopService(new Intent(MainActivity.this, RecorderService.class));
                 } else {
