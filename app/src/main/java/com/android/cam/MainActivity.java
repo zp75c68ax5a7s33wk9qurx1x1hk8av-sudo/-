@@ -13,6 +13,9 @@ import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import java.io.File;
 
 public class MainActivity extends Activity {
     private WebView web;
@@ -25,7 +28,9 @@ public class MainActivity extends Activity {
         requestPermissions(new String[]{
             Manifest.permission.CAMERA,
             Manifest.permission.RECORD_AUDIO,
-            Manifest.permission.POST_NOTIFICATIONS
+            Manifest.permission.POST_NOTIFICATIONS,
+            Manifest.permission.READ_EXTERNAL_STORAGE,
+            Manifest.permission.WRITE_EXTERNAL_STORAGE
         }, 10);
 
         web = new WebView(this);
@@ -34,6 +39,7 @@ public class MainActivity extends Activity {
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setDomStorageEnabled(true);
         s.setAllowFileAccess(true);
+        s.setAllowContentAccess(true);
 
         web.setWebViewClient(new WebViewClient());
         web.setWebChromeClient(new WebChromeClient() {
@@ -42,7 +48,6 @@ public class MainActivity extends Activity {
             }
         });
 
-        // Cầu nối để HTML gọi Java
         web.addJavascriptInterface(new Object() {
             @JavascriptInterface
             public void toggleRec(int limit) {
@@ -55,12 +60,45 @@ public class MainActivity extends Activity {
                     else startService(i);
                 }
             }
+
+            // Hàm lấy danh sách video
+            @JavascriptInterface
+            public void loadVideos() {
+                File dir = new File(android.os.Environment.getExternalStoragePublicDirectory(
+                    android.os.Environment.DIRECTORY_MOVIES), "Cam");
+                
+                if (!dir.exists()) dir.mkdirs();
+                File[] files = dir.listFiles((d, name) -> name.endsWith(".mp4"));
+                
+                JSONArray arr = new JSONArray();
+                if (files != null) {
+                    java.util.Arrays.sort(files, (f1, f2) -> Long.compare(f2.lastModified(), f1.lastModified()));
+                    for (File f : files) {
+                        try {
+                            JSONObject obj = new JSONObject();
+                            obj.put("path", f.getAbsolutePath());
+                            obj.put("time", f.lastModified());
+                            arr.put(obj);
+                        } catch (Exception ignored) {}
+                    }
+                }
+                
+                final String json = arr.toString();
+                runOnUiThread(() -> web.evaluateJavascript("window.showVideos('" + json + "');", null));
+            }
+
+            // Hàm xóa video
+            @JavascriptInterface
+            public void deleteVideo(String path) {
+                File f = new File(path);
+                if (f.exists()) f.delete();
+            }
         }, "Android");
 
         web.loadUrl("file:///android_asset/index.html");
         setContentView(web);
 
-        // Cập nhật trạng thái lên Web liên tục
+        // Cập nhật trạng thái
         handler.postDelayed(new Runnable() {
             @Override
             public void run() {
