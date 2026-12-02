@@ -21,17 +21,16 @@
 </div>
 
 <script>
-// Preview camera (chỉ để xem trước, không dùng để quay)
+// Preview camera
 navigator.mediaDevices.getUserMedia({video:{facingMode:"user"}}).then(s=>a.srcObject=s);
 navigator.mediaDevices.getUserMedia({video:{facingMode:"environment"}}).then(s=>b.srcObject=s);
 
 menu.onclick=e=>{e.stopPropagation();popup.style.display=popup.style.display==="block"?"none":"block"};
 document.onclick=()=>popup.style.display="none";
 
-// ---- Hẹn giờ ----
+// Hẹn giờ
 let limit=0;
 try{limit=parseInt(localStorage.getItem("limit"))||0}catch(e){}
-
 function parseDur(str){
   const m=String(str).trim().toLowerCase().match(/^(\d+(?:[.,]\d+)?)\s*([spt]?)$/);
   if(!m)return null;
@@ -56,14 +55,14 @@ tm.onclick=()=>{
   showLimit();
 };
 
-// ---- Gọi Native Java qua Javascript Interface ----
+// Gọi quay
 rec.onclick=()=>{
   if(window.Android) {
     window.Android.toggleRec(limit);
   }
 };
 
-// Cập nhật trạng thái từ Java
+// Cập nhật trạng thái
 window.updateUI = function(isRecording, timeLeft) {
   if(isRecording){
     rec.textContent="Dừng";
@@ -77,12 +76,61 @@ window.updateUI = function(isRecording, timeLeft) {
   }
 };
 
+// Hiển thị danh sách video
 vid.onclick=()=>{
   const show=list.style.display!=="block";
   list.style.display=show?"block":"none";
   a.style.visibility=b.style.visibility=show?"hidden":"visible";
   if(show) {
-    list.innerHTML = "Video đã lưu trong thư mục Movies/Cam của điện thoại.";
+    list.innerHTML="Đang tải video...";
+    if(window.Android) window.Android.loadVideos();
   }
 };
-</script>
+
+// Hàm nhận dữ liệu video từ Java trả về
+window.showVideos = function(jsonStr) {
+  try {
+    const items = JSON.parse(jsonStr);
+    list.innerHTML = "";
+    if(items.length === 0) {
+      list.innerHTML = "<div style='text-align:center;margin-top:50px;color:#aaa'>Chưa có video nào trong máy</div>";
+      return;
+    }
+    
+    items.forEach(it => {
+      const w = document.createElement("div");
+      w.style.marginBottom = "20px";
+      
+      const t = document.createElement("div");
+      t.style.cssText = "display:flex;justify-content:space-between;padding:10px 0;align-items:center";
+      
+      const label = document.createElement("span");
+      label.textContent = "📹 " + new Date(it.time).toLocaleString("vi-VN");
+      label.style.fontSize = "16px";
+      
+      const d = document.createElement("span");
+      d.textContent = "Xóa";
+      d.style.cssText = "cursor:pointer;color:#f66;padding:5px;font-weight:bold";
+      d.onclick = () => {
+        if(confirm("Xóa video này?")) {
+          if(window.Android) window.Android.deleteVideo(it.path);
+          setTimeout(() => window.Android.loadVideos(), 300);
+        }
+      };
+      
+      t.append(label, d);
+      
+      const v = document.createElement("video");
+      v.src = "file://" + it.path;
+      v.controls = true;
+      v.playsInline = true;
+      v.style.cssText = "width:100%;max-height:60vh;background:#111;border-radius:8px";
+      
+      w.append(t, v);
+      list.append(w);
+    });
+  } catch(e) {
+    list.innerHTML = "Lỗi đọc danh sách video.";
+  }
+};
+                 </script>
