@@ -21,16 +21,30 @@
 </div>
 
 <script>
-// Preview camera
 navigator.mediaDevices.getUserMedia({video:{facingMode:"user"}}).then(s=>a.srcObject=s);
 navigator.mediaDevices.getUserMedia({video:{facingMode:"environment"}}).then(s=>b.srcObject=s);
+
+// Micro
+let micTrack=null;
+navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}})
+  .then(s=>micTrack=s.getAudioTracks()[0])
+  .catch(()=>{});
 
 menu.onclick=e=>{e.stopPropagation();popup.style.display=popup.style.display==="block"?"none":"block"};
 document.onclick=()=>popup.style.display="none";
 
-// Hẹn giờ
-let limit=0;
+// ---- Lưu trữ (IndexedDB) ----
+const dbp=new Promise((ok,no)=>{
+  const r=indexedDB.open("cam",1);
+  r.onupgradeneeded=()=>r.result.createObjectStore("v",{keyPath:"id",autoIncrement:true});
+  r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error);
+});
+const tx=async(mode,fn)=>{const db=await dbp;return new Promise((ok,no)=>{const q=fn(db.transaction("v",mode).objectStore("v"));q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)})};
+
+// ---- Hẹn giờ: 10s = giây, 10p = phút, 1t = tiếng ----
+let limit=0,tick=null; // đơn vị: giây
 try{limit=parseInt(localStorage.getItem("limit"))||0}catch(e){}
+
 function parseDur(str){
   const m=String(str).trim().toLowerCase().match(/^(\d+(?:[.,]\d+)?)\s*([spt]?)$/);
   if(!m)return null;
@@ -41,6 +55,10 @@ function fmtDur(sec){
   if(sec%3600===0)return sec/3600+"t";
   if(sec%60===0)return sec/60+"p";
   return sec+"s";
+}
+function fmtClock(sec){
+  const h=Math.floor(sec/3600),m=Math.floor(sec%3600/60),s=sec%60,p=n=>String(n).padStart(2,"0");
+  return h?h+":"+p(m)+":"+p(s):m?m+":"+p(s):s+"s";
 }
 const showLimit=()=>tm.textContent="Hẹn giờ: "+(limit>0?fmtDur(limit):"Tắt");
 showLimit();
@@ -55,82 +73,87 @@ tm.onclick=()=>{
   showLimit();
 };
 
-// Gọi quay
-rec.onclick=()=>{
-  if(window.Android) {
-    window.Android.toggleRec(limit);
-  }
-};
+// ---- Quay: ghép 2 camera (trên/dưới) + tiếng micro ----
+const c=document.createElement("canvas");c.width=720;c.height=1280;
+const x=c.getContext("2d");
+let mr=null,chunks=[],on=false;
+const mime=["video/mp4","video/webm;codecs=vp9,opus","video/webm"].find(t=>window.MediaRecorder&&MediaRecorder.isTypeSupported(t))||"";
 
-// Cập nhật trạng thái
-window.updateUI = function(isRecording, timeLeft) {
-  if(isRecording){
-    rec.textContent="Dừng";
-    dot.style.display="block";
+function draw(){
+  x.fillStyle="#000";x.fillRect(0,0,c.width,c.height);
+  const W=c.width,H=c.height/2;
+  [a,b].forEach((v,i)=>{
+    if(!v.videoWidth)return;
+    const s=Math.min(W/v.videoWidth,H/v.videoHeight),w=v.videoWidth*s,h=v.videoHeight*s;
+    x.drawImage(v,(W-w)/2,i*H+(H-h)/2,w,h);
+  });
+  if(on)requestAnimationFrame(draw);
+}
+
+function startRec(){
+  on=true;chunks=[];draw();
+  const stream=c.captureStream(30);
+  if(micTrack&&micTrack.readyState==="live")stream.addTrack(micTrack);
+  mr=new MediaRecorder(stream,mime?{mimeType:mime}:undefined);
+  mr.ondataavailable=e=>e.data.size&&chunks.push(e.data);
+  mr.onstop=async()=>{
+    const blob=new Blob(chunks,{type:mr.mimeType||mime||"video/webm"});
+    await tx("readwrite",s=>s.add({blob,time:Date.now()}));
+    render();
+  };
+  mr.start(1000);
+  rec.textContent="Dừng";dot.style.display="block";
+
+  if(limit>0){
+    const end=Date.now()+limit*1000;
     cd.style.display="block";
-    cd.textContent=timeLeft>0 ? timeLeft+"s" : "";
-  } else {
-    rec.textContent="Quay";
-    dot.style.display="none";
-    cd.style.display="none";
+    const upd=()=>{
+      const left=Math.ceil((end-Date.now())/1000);
+      if(left<=0){stopRec();return;}
+      cd.textContent=fmtClock(left);
+    };
+    upd();
+    tick=setInterval(upd,200);
   }
-};
+}
 
-// Hiển thị danh sách video
+function stopRec(){
+  if(!on)return;
+  on=false;
+  clearInterval(tick);tick=null;
+  cd.style.display="none";
+  mr.stop();
+  rec.textContent="Quay";dot.style.display="none";
+}
+
+rec.onclick=()=>on?stopRec():startRec();
+
+// ---- Video: ẩn 2 camera, hiện danh sách đã quay ----
+async function render(){
+  const items=(await tx("readonly",s=>s.getAll())).sort((p,q)=>q.time-p.time);
+  list.innerHTML="";
+  if(!items.length){list.textContent="Chưa có video nào";return;}
+  items.forEach(it=>{
+    const w=document.createElement("div");w.style.marginBottom="20px";
+    const t=document.createElement("div");
+    t.style.cssText="display:flex;justify-content:space-between;padding:6px 0";
+    const label=document.createElement("span");
+    label.textContent=new Date(it.time).toLocaleString("vi-VN");
+    const d=document.createElement("span");
+    d.textContent="Xóa";d.style.cssText="cursor:pointer;color:#f66";
+    d.onclick=async()=>{await tx("readwrite",s=>s.delete(it.id));render()};
+    t.append(label,d);
+    const v=document.createElement("video");
+    v.src=URL.createObjectURL(it.blob);v.controls=true;v.playsInline=true;
+    v.style.cssText="width:100%;max-height:70vh;background:#111";
+    w.append(t,v);list.append(w);
+  });
+}
+
 vid.onclick=()=>{
   const show=list.style.display!=="block";
   list.style.display=show?"block":"none";
   a.style.visibility=b.style.visibility=show?"hidden":"visible";
-  if(show) {
-    list.innerHTML="Đang tải video...";
-    if(window.Android) window.Android.loadVideos();
-  }
+  if(show)render();
 };
-
-// Hàm nhận dữ liệu video từ Java trả về
-window.showVideos = function(jsonStr) {
-  try {
-    const items = JSON.parse(jsonStr);
-    list.innerHTML = "";
-    if(items.length === 0) {
-      list.innerHTML = "<div style='text-align:center;margin-top:50px;color:#aaa'>Chưa có video nào trong máy</div>";
-      return;
-    }
-    
-    items.forEach(it => {
-      const w = document.createElement("div");
-      w.style.marginBottom = "20px";
-      
-      const t = document.createElement("div");
-      t.style.cssText = "display:flex;justify-content:space-between;padding:10px 0;align-items:center";
-      
-      const label = document.createElement("span");
-      label.textContent = "📹 " + new Date(it.time).toLocaleString("vi-VN");
-      label.style.fontSize = "16px";
-      
-      const d = document.createElement("span");
-      d.textContent = "Xóa";
-      d.style.cssText = "cursor:pointer;color:#f66;padding:5px;font-weight:bold";
-      d.onclick = () => {
-        if(confirm("Xóa video này?")) {
-          if(window.Android) window.Android.deleteVideo(it.path);
-          setTimeout(() => window.Android.loadVideos(), 300);
-        }
-      };
-      
-      t.append(label, d);
-      
-      const v = document.createElement("video");
-      v.src = "file://" + it.path;
-      v.controls = true;
-      v.playsInline = true;
-      v.style.cssText = "width:100%;max-height:60vh;background:#111;border-radius:8px";
-      
-      w.append(t, v);
-      list.append(w);
-    });
-  } catch(e) {
-    list.innerHTML = "Lỗi đọc danh sách video.";
-  }
-};
-                 </script>
+  </script>
