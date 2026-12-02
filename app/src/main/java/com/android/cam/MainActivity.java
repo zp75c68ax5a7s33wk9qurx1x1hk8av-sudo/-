@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.content.Intent;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.webkit.JavascriptInterface;
@@ -26,10 +27,8 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         requestPermissions(new String[]{
-            Manifest.permission.CAMERA,
-            Manifest.permission.RECORD_AUDIO,
-            Manifest.permission.POST_NOTIFICATIONS,
-            Manifest.permission.READ_EXTERNAL_STORAGE,
+            Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO,
+            Manifest.permission.POST_NOTIFICATIONS, Manifest.permission.READ_EXTERNAL_STORAGE,
             Manifest.permission.WRITE_EXTERNAL_STORAGE
         }, 10);
 
@@ -39,7 +38,6 @@ public class MainActivity extends Activity {
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setDomStorageEnabled(true);
         s.setAllowFileAccess(true);
-        s.setAllowContentAccess(true);
 
         web.setWebViewClient(new WebViewClient());
         web.setWebChromeClient(new WebChromeClient() {
@@ -49,6 +47,7 @@ public class MainActivity extends Activity {
         });
 
         web.addJavascriptInterface(new Object() {
+            // Bật / Tắt quay
             @JavascriptInterface
             public void toggleRec(int limit) {
                 if (RecorderService.RUNNING) {
@@ -61,12 +60,10 @@ public class MainActivity extends Activity {
                 }
             }
 
-            // Hàm lấy danh sách video
+            // Lấy danh sách video gửi sang HTML
             @JavascriptInterface
             public void loadVideos() {
-                File dir = new File(android.os.Environment.getExternalStoragePublicDirectory(
-                    android.os.Environment.DIRECTORY_MOVIES), "Cam");
-                
+                File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES), "Cam");
                 if (!dir.exists()) dir.mkdirs();
                 File[] files = dir.listFiles((d, name) -> name.endsWith(".mp4"));
                 
@@ -82,12 +79,12 @@ public class MainActivity extends Activity {
                         } catch (Exception ignored) {}
                     }
                 }
-                
                 final String json = arr.toString();
+                // Đẩy dữ liệu về hàm showVideos của HTML
                 runOnUiThread(() -> web.evaluateJavascript("window.showVideos('" + json + "');", null));
             }
 
-            // Hàm xóa video
+            // Xóa video
             @JavascriptInterface
             public void deleteVideo(String path) {
                 File f = new File(path);
@@ -98,7 +95,7 @@ public class MainActivity extends Activity {
         web.loadUrl("file:///android_asset/index.html");
         setContentView(web);
 
-        // Cập nhật trạng thái
+        // Cập nhật trạng thái quay liên tục
         handler.postDelayed(new Runnable() {
             @Override
             public void run() {
