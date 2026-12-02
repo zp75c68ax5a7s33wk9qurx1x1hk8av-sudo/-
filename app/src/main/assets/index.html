@@ -1,0 +1,88 @@
+<!doctype html>
+<body style="margin:0;height:100dvh;display:grid;grid-template-rows:1fr 1fr;background:#000">
+<video id="a" autoplay muted playsinline style="width:100%;height:100%;object-fit:contain;min-height:0"></video>
+<video id="b" autoplay muted playsinline style="width:100%;height:100%;object-fit:contain;min-height:0"></video>
+
+<div id="list" style="display:none;position:fixed;inset:0;background:#000;overflow:auto;padding:72px 8px 8px;box-sizing:border-box;z-index:5;font:18px sans-serif;color:#fff"></div>
+
+<div id="cd" style="display:none;position:fixed;top:17px;right:50px;z-index:12;color:#fff;font:bold 20px sans-serif;text-shadow:0 0 4px #000,0 0 2px #000"></div>
+<div id="dot" style="display:none;position:fixed;top:24px;right:24px;width:16px;height:16px;border-radius:50%;background:#f00;z-index:12"></div>
+
+<button id="menu" aria-label="Menu" style="position:fixed;top:8px;left:8px;width:56px;height:56px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;padding:0;border:0;background:none;cursor:pointer;z-index:10">
+  <span style="width:8px;height:8px;border-radius:50%;background:#fff"></span>
+  <span style="width:8px;height:8px;border-radius:50%;background:#fff"></span>
+  <span style="width:8px;height:8px;border-radius:50%;background:#fff"></span>
+</button>
+
+<div id="popup" style="display:none;position:fixed;top:68px;left:8px;z-index:11;font:24px sans-serif;text-shadow:0 0 4px #000,0 0 2px #000">
+  <div id="rec" style="padding:14px 16px;color:#fff;cursor:pointer">Quay</div>
+  <div id="tm" style="padding:14px 16px;color:#fff;cursor:pointer">Hẹn giờ: Tắt</div>
+  <div id="vid" style="padding:14px 16px;color:#fff;cursor:pointer">Video</div>
+</div>
+
+<script>
+// Preview camera (chỉ để xem trước, không dùng để quay)
+navigator.mediaDevices.getUserMedia({video:{facingMode:"user"}}).then(s=>a.srcObject=s);
+navigator.mediaDevices.getUserMedia({video:{facingMode:"environment"}}).then(s=>b.srcObject=s);
+
+menu.onclick=e=>{e.stopPropagation();popup.style.display=popup.style.display==="block"?"none":"block"};
+document.onclick=()=>popup.style.display="none";
+
+// ---- Hẹn giờ ----
+let limit=0;
+try{limit=parseInt(localStorage.getItem("limit"))||0}catch(e){}
+
+function parseDur(str){
+  const m=String(str).trim().toLowerCase().match(/^(\d+(?:[.,]\d+)?)\s*([spt]?)$/);
+  if(!m)return null;
+  const k={"":1,s:1,p:60,t:3600}[m[2]];
+  return Math.round(parseFloat(m[1].replace(",","."))*k);
+}
+function fmtDur(sec){
+  if(sec%3600===0)return sec/3600+"t";
+  if(sec%60===0)return sec/60+"p";
+  return sec+"s";
+}
+const showLimit=()=>tm.textContent="Hẹn giờ: "+(limit>0?fmtDur(limit):"Tắt");
+showLimit();
+
+tm.onclick=()=>{
+  const v=prompt("Thời gian quay: 10s (giây), 10p (phút), 1t (tiếng). 0 = không giới hạn",limit?fmtDur(limit):"10s");
+  if(v===null)return;
+  const n=parseDur(v);
+  if(n===null){alert("Nhập sai. Ví dụ: 10s, 10p, 1t");return;}
+  limit=n;
+  try{localStorage.setItem("limit",limit)}catch(e){}
+  showLimit();
+};
+
+// ---- Gọi Native Java qua Javascript Interface ----
+rec.onclick=()=>{
+  if(window.Android) {
+    window.Android.toggleRec(limit);
+  }
+};
+
+// Cập nhật trạng thái từ Java
+window.updateUI = function(isRecording, timeLeft) {
+  if(isRecording){
+    rec.textContent="Dừng";
+    dot.style.display="block";
+    cd.style.display="block";
+    cd.textContent=timeLeft>0 ? timeLeft+"s" : "";
+  } else {
+    rec.textContent="Quay";
+    dot.style.display="none";
+    cd.style.display="none";
+  }
+};
+
+vid.onclick=()=>{
+  const show=list.style.display!=="block";
+  list.style.display=show?"block":"none";
+  a.style.visibility=b.style.visibility=show?"hidden":"visible";
+  if(show) {
+    list.innerHTML = "Video đã lưu trong thư mục Movies/Cam của điện thoại.";
+  }
+};
+</script>
